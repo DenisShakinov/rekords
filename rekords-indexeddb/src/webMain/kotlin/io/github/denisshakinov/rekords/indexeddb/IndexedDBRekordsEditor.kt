@@ -33,7 +33,9 @@ import kotlin.reflect.KClass
  * across every page of the origin holding the database open.
  *
  * The database is opened on first use and kept open for as long as the editor is. [close] gives it
- * up, and the editor carries on: the next operation opens it again.
+ * up, and the editor carries on: the next operation opens it again. So does the browser closing it
+ * - Safari does so to a page kept open long, as does the database being deleted from another page
+ * or the developer tools: the operation running then fails, the next one opens it again.
  *
  * Operations are not serialized here, so the editor has to be given to a single
  * [io.github.denisshakinov.rekords.core.RekordsStore], which runs one transaction at a time, and reached
@@ -162,8 +164,12 @@ private class IndexedDBConnection(
         }
     }
 
+    /**
+     * The database, opened again when the browser closed it: the wrapper gives up a connection on its
+     * `close` and `versionchange` events, and fails every operation on it after.
+     */
     private suspend fun database(): Database =
-        database ?: openDatabase(databaseName, DATABASE_VERSION, logger) { database, oldVersion, _ ->
+        database?.takeIf { it.isOpen } ?: openDatabase(databaseName, DATABASE_VERSION, logger) { database, oldVersion, _ ->
             if (oldVersion < 1) {
                 database.createObjectStore(REKORDS_STORE)
                 database.createObjectStore(SEARCH_STORE)
