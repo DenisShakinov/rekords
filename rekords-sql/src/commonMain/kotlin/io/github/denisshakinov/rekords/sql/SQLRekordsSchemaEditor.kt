@@ -233,6 +233,34 @@ class SQLRekordsSchemaEditor(
         }
     }
 
+    /**
+     * Adds the column of [newField] and fills it row by row, each found by its rowid - which
+     * nothing in between rebuilds the table to change - before the column of [oldFieldName] goes.
+     */
+    override suspend fun convertField(
+        rekordType: String,
+        oldFieldName: String,
+        newField: FieldWithType,
+        convert: (PrimitiveRekordValue?) -> PrimitiveRekordValue?,
+    ) {
+        addField(rekordType, newField, defaultValue = null)
+        val column = newField.toSqlColumn()
+        val rows = connection().rawQuery("SELECT rowid AS $ROW_ID, $oldFieldName FROM $rekordType").toList()
+        for (row in rows) {
+            val value = convert(row[oldFieldName])
+            require(if (value == null) column.type.isNullable else column.type.holds(value)) {
+                "$value, made of ${row[oldFieldName]}, cannot be held by ${column.name} of $rekordType"
+            }
+            connection().rawQuery(
+                "UPDATE $rekordType SET ${column.name} = ? WHERE rowid = ?",
+                listOf(value, row[ROW_ID]),
+            )
+        }
+        // The words were kept as the column was added, before it held what it holds now.
+        if (newField.field.fullText) enableFullText(rekordType, column.name)
+        removeField(rekordType, oldFieldName)
+    }
+
     override suspend fun renameField(
         rekordType: String,
         oldFieldName: String,

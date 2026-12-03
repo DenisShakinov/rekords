@@ -2,7 +2,7 @@
 android-compile-sdk = "37"
 android-min-sdk = "26"
 
-android-gradle-plugin = "9.5.1"
+android-gradle-plugin = "9.5.3"
 androidx-sqlite = "2.7.1"
 
 kotlinx-serialization = "1.12.0"

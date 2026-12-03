@@ -653,6 +653,38 @@ private fun Long.toLocalDateTime(): LocalDateTime =
 @InternalRekordsApi
 fun PrimitiveRekordValue?.toStoredValue(): PrimitiveRekordValue? = encode()
 
+/**
+ * The value a storage keeps, as a field of [type] holds it - the way the fields of a rekord read
+ * are decoded: a number as the number, the flag, the date or the time [type] is, a whole number
+ * kept as its digits as the number, and anything else as it is.
+ */
+internal fun PrimitiveRekordValue.storedAs(type: KType): PrimitiveRekordValue {
+    val number: Number = when (this) {
+        is Number -> this
+        is Boolean -> return when (type.classifier) {
+            Int::class -> if (this) 1 else 0
+            Long::class -> if (this) 1L else 0L
+            else -> this
+        } as PrimitiveRekordValue
+        is String -> when (type.classifier) {
+            Int::class, Long::class -> toLongOrNull() ?: return this
+            else -> return this
+        }
+        else -> return this
+    }
+    val value: PrimitiveRekordValue = when (type.classifier) {
+        Int::class -> number.toInt()
+        Long::class -> number.toLong()
+        Float::class -> number.toFloat()
+        Double::class -> number.toDouble()
+        Boolean::class -> number.toLong() != 0L
+        LocalDate::class -> number.toLong().toLocalDate()
+        LocalDateTime::class -> number.toLong().toLocalDateTime()
+        else -> this
+    }
+    return value
+}
+
 internal fun PrimitiveRekordValue?.encode(): PrimitiveRekordValue? {
     return when (this) {
         is LocalDate -> toLong()

@@ -117,6 +117,13 @@ class IndexedDBRekordsEditor(
 
         override suspend fun renameField(rekordType: String, oldFieldName: String, newFieldName: String) =
             connection.session { renameField(rekordType, oldFieldName, newFieldName) }
+
+        override suspend fun convertField(
+            rekordType: String,
+            oldFieldName: String,
+            newField: FieldWithType,
+            convert: (PrimitiveRekordValue?) -> PrimitiveRekordValue?,
+        ) = connection.session { convertField(rekordType, oldFieldName, newField, convert) }
     }
 
 }

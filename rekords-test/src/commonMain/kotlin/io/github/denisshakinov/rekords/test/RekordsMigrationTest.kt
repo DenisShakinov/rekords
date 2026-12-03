@@ -10,11 +10,15 @@ import io.github.denisshakinov.rekords.core.RekordsStore
 import io.github.denisshakinov.rekords.core.addField
 import io.github.denisshakinov.rekords.core.addRekordType
 import io.github.denisshakinov.rekords.core.asRekordValue
+import io.github.denisshakinov.rekords.core.convertField
 import io.github.denisshakinov.rekords.core.put
 import io.github.denisshakinov.rekords.core.removeField
 import io.github.denisshakinov.rekords.core.renameField
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
+import kotlin.math.roundToLong
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -79,6 +83,86 @@ abstract class RekordsMigrationTest(private val rekordsEditor: RekordsEditor) {
         val upgradedStore = upgrade {
             removeField<TestGameRekord>(TestGameRekord.SCORE)
             addField<TestGameRekord>(TestGameRekord.SCORE, "high")
+        }
+
+        val failure = upgradedStore.count<TestGameRekord>().exceptionOrNull()
+
+        assertTrue(failure is IllegalArgumentException, "Failed with $failure")
+        assertEquals(expected = version, actual = rekordsEditor.schemaEditor.version())
+        assertEquals(expected = 9.5f, actual = store.doom()?.score)
+    }
+
+    /**
+     * A field converted holds what the values of the field it is converted from make - read as that
+     * field's type, null for none - and that field is gone: a fractional number into a whole one,
+     * a date, a flag, none into a value. A searchable one is indexed by what it holds now.
+     */
+    open fun check_field_converted_by_a_migration_holds_what_the_old_values_make() = runTest {
+        storeWithDoom()
+        val upgradedStore = upgrade {
+            renameField<TestGameRekord>(TestGameRekord.SCORE, "score_before")
+            removeField<TestGameRekord>(TestGameRekord.STEAM_ID)
+            convertField<TestGameRekord, Float>("score_before", TestGameRekord.STEAM_ID) { score ->
+                score?.let { (it * 60).roundToLong() }
+            }
+            addField<TestGameRekord>(TestGameRekord.SCORE, 8.1f)
+            renameField<TestGameRekord>(TestGameRekord.REMASTER_DATE, "remaster_before")
+            convertField<TestGameRekord, LocalDate>("remaster_before", TestGameRekord.REMASTER_DATE) { date ->
+                date?.plus(DatePeriod(days = 1))
+            }
+            renameField<TestGameRekord>(TestGameRekord.FINISHED, "finished_before")
+            convertField<TestGameRekord, Boolean>("finished_before", TestGameRekord.FINISHED) { finished ->
+                finished == false
+            }
+            renameField<TestGameRekord>(TestGameRekord.METACRITIC, "metacritic_before")
+            convertField<TestGameRekord, Double>("metacritic_before", TestGameRekord.METACRITIC) { metacritic ->
+                metacritic?.let { it * 2 }
+            }
+            renameField(PROPERTY_TYPE, TestGamePropertyRekord.TITLE, "title_before")
+            convertField<TestGamePropertyRekord, String>("title_before", TestGamePropertyRekord.TITLE) { title ->
+                title?.lowercase()
+            }
+        }
+
+        val doom = upgradedStore.doom()
+        assertEquals(expected = 570L, actual = doom?.steamId)
+        assertEquals(expected = 8.1f, actual = doom?.score)
+        assertEquals(expected = LocalDate(2019, 7, 27), actual = doom?.remasterDate)
+        assertEquals(expected = false, actual = doom?.finished)
+        assertEquals(expected = 86 / 100.0 * 2, actual = doom?.metacritic)
+        val found = upgradedStore
+            .getRekords<TestGamePropertyRekord>(Filter.Equals(TestGamePropertyRekord.TITLE, "fps"))
+            .getOrThrow()
+        assertEquals(expected = listOf("en"), actual = found.map { it.locale })
+        val notFound = upgradedStore
+            .getRekords<TestGamePropertyRekord>(Filter.Equals(TestGamePropertyRekord.TITLE, "FPS"))
+            .getOrThrow()
+        assertEquals(expected = emptyList(), actual = notFound)
+    }
+
+    /** A field converted from one holding no value is handed null. */
+    open fun check_field_converted_from_one_holding_none_is_handed_null() = runTest {
+        storeWithDoom()
+        val handed: MutableList<Long?> = mutableListOf()
+        val upgradedStore = upgrade {
+            renameField<TestGameRekord>(TestGameRekord.STEAM_ID, "steam_before")
+            convertField<TestGameRekord, Long>("steam_before", TestGameRekord.STEAM_ID) { steamId ->
+                handed += steamId
+                steamId ?: 2280L
+            }
+        }
+
+        assertEquals(expected = 2280L, actual = upgradedStore.doom()?.steamId)
+        assertEquals(expected = listOf<Long?>(null), actual = handed)
+    }
+
+    /** A value converted that the field cannot hold fails the migration, which leaves the storage as it was. */
+    open fun check_value_converted_the_field_cannot_hold_fails_the_migration() = runTest {
+        val store = storeWithDoom()
+        val version = rekordsEditor.schemaEditor.version()
+        val upgradedStore = upgrade {
+            renameField<TestGameRekord>(TestGameRekord.SCORE, "score_before")
+            convertField<TestGameRekord, Float>("score_before", TestGameRekord.SCORE) { _ -> "high" }
         }
 
         val failure = upgradedStore.count<TestGameRekord>().exceptionOrNull()

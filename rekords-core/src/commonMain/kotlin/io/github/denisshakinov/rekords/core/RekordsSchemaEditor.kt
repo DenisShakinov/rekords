@@ -116,6 +116,24 @@ abstract class RekordsSchemaEditor {
     abstract suspend fun renameField(rekordType: String, oldFieldName: String, newFieldName: String)
 
     /**
+     * Gives every rekord of [rekordType] [newField], a field of a primitive type it does not hold
+     * yet, holding what [convert] makes of the value it holds in [oldFieldName], and then removes
+     * [oldFieldName] - a field the schema may no longer have.
+     *
+     * [convert] is handed the value as the storage keeps it - a whole number, a fractional one, a
+     * string or a boolean, as the storage holds each, or null for none or for a rekord without the
+     * field - and gives the value to keep, as the storage is to keep it.
+     *
+     * @throws IllegalArgumentException when [convert] gives a value [newField] cannot hold.
+     */
+    abstract suspend fun convertField(
+        rekordType: String,
+        oldFieldName: String,
+        newField: FieldWithType,
+        convert: (PrimitiveRekordValue?) -> PrimitiveRekordValue?,
+    )
+
+    /**
      * Keeps the words of a field already stored, which the schema has come to mark
      * [Field.fullText], for the rekords stored to be found by them - as a field added or a rekord
      * type created as one has them kept from the start.

@@ -138,6 +138,33 @@ class InMemoryRekordsEditor : RekordsEditor {
         ) = restructure(rekordType) { values ->
             if (oldFieldName in values) values[newFieldName] = values.remove(oldFieldName)
         }
+
+        /**
+         * Converts every value before changing any: a rekord restructured is taken back only once
+         * all of them are, and a value [newField] cannot hold fails the conversion half done.
+         */
+        override suspend fun convertField(
+            rekordType: String,
+            oldFieldName: String,
+            newField: FieldWithType,
+            convert: (PrimitiveRekordValue?) -> PrimitiveRekordValue?,
+        ) {
+            val (annotation, type) = newField
+            val converted: MutableList<Pair<RekordValues, PrimitiveRekordValue?>> = mutableListOf()
+            restructure(rekordType) { values ->
+                val old: PrimitiveRekordValue? = (values[oldFieldName] as? RekordValue.Primitive)?.value
+                val value: PrimitiveRekordValue? = convert(old)
+                require(if (value == null) type.isMarkedNullable else type.holds(value)) {
+                    "$value, made of $old, cannot be held by ${annotation.name} of $rekordType"
+                }
+                converted += values to value
+            }
+            restructure(rekordType) { values ->
+                val value: PrimitiveRekordValue? = converted.first { (rekord, _) -> rekord === values }.second
+                values.remove(oldFieldName)
+                values[annotation.name] = value?.let { RekordValue.Primitive(it) }
+            }
+        }
     }
 
     /** Nothing is held open, and the rekords stored outlive the call the way a file would. */

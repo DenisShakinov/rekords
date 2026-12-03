@@ -4,6 +4,8 @@ package io.github.denisshakinov.rekords.core
 
 import kotlin.coroutines.RestrictsSuspension
 import kotlin.reflect.KClass
+import kotlin.reflect.KType
+import kotlin.reflect.typeOf
 
 /**
  * The editor a schema is created and upgraded on, in [RekordsSchema.onCreate] and
@@ -39,6 +41,27 @@ interface RekordsMigrationEditor : RekordsEditor {
     suspend fun renameField(rekordType: String, oldFieldName: String, newFieldName: String)
 
     /**
+     * Gives every rekord of [rekordType] [newField] - a field of a primitive type, neither encrypted
+     * nor holding a rekord, that the rekords stored do not hold yet - holding what [convert] makes
+     * of the value they hold in [oldFieldName], and then removes [oldFieldName]: a field that
+     * changes its type, say, under a new name. Its value is read the way a field of [oldType] is -
+     * a field the schema may no longer have, and that was not encrypted - and [convert] is handed
+     * null for a rekord holding none.
+     *
+     * To keep the name of the field, convert it under another one and rename that back.
+     *
+     * @throws IllegalArgumentException when [convert] gives a value [newField] cannot hold, or
+     * [newField] is no field to convert into.
+     */
+    suspend fun convertField(
+        rekordType: String,
+        oldFieldName: String,
+        oldType: KType,
+        newField: FieldWithType,
+        convert: (PrimitiveRekordValue?) -> PrimitiveRekordValue?,
+    )
+
+    /**
      * See [RekordsSchemaEditor.enableFullText].
      *
      * @throws IllegalArgumentException when the schema does not mark the field fullText.
@@ -67,6 +90,22 @@ suspend inline fun <reified R> RekordsMigrationEditor.renameField(
     oldFieldName: String,
     newFieldName: String
 ) = renameField(rekordType<R>(), oldFieldName, newFieldName)
+
+/**
+ * See [RekordsMigrationEditor.convertField]: [newFieldName] of [R] holding what [convert] makes of
+ * the value of [oldFieldName], a field of [T] - which [convert] is handed as one, or null for none.
+ */
+suspend inline fun <reified R, reified T> RekordsMigrationEditor.convertField(
+    oldFieldName: String,
+    newFieldName: String,
+    noinline convert: (T?) -> PrimitiveRekordValue?,
+) = convertField(
+    rekordType = rekordType<R>(),
+    oldFieldName = oldFieldName,
+    oldType = typeOf<T>(),
+    newField = allFields<R>().first { it.field.name == newFieldName },
+    convert = { value -> convert(value as T?) },
+)
 
 suspend inline fun <reified R> RekordsMigrationEditor.enableFullText(fieldName: String) =
     enableFullText(rekordType<R>(), fieldName)
@@ -111,6 +150,25 @@ internal class SchemaMigrationEditor(
 
     override suspend fun renameField(rekordType: String, oldFieldName: String, newFieldName: String) =
         editor.schemaEditor.renameField(rekordType, oldFieldName, newFieldName)
+
+    override suspend fun convertField(
+        rekordType: String,
+        oldFieldName: String,
+        oldType: KType,
+        newField: FieldWithType,
+        convert: (PrimitiveRekordValue?) -> PrimitiveRekordValue?,
+    ) {
+        val newType: KType = newField.type
+        require(newType !is EncryptedKType && newType !is RekordKType && newType !is RekordListKType) {
+            "${newField.field.name} of $rekordType holds no plain primitive value to convert into"
+        }
+        require(oldFieldName != newField.field.name) {
+            "$oldFieldName of $rekordType is converted under a new name, to be renamed back after"
+        }
+        editor.schemaEditor.convertField(rekordType, oldFieldName, newField) { stored ->
+            convert(stored?.storedAs(oldType)).toStoredValue()
+        }
+    }
 
     override suspend fun enableFullText(rekordType: String, fieldName: String) {
         require(editor.schemaEditor.rekordSchema(rekordType)[fieldName]?.field?.fullText == true) {

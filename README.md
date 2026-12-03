@@ -238,6 +238,21 @@ one is handed to `onUpgrade`, which can add, remove and rename rekord types and 
 and write rekords while at it. A migration that fails leaves the storage as it was, and is tried
 again by the next operation.
 
+A field that changes its type is converted: the new field of the class takes the place of the old
+one, whose values, read as their old type, give the new ones. The old field no longer needs to be in
+any class:
+
+```kotlin
+if (oldVersion < 3) {
+    // The duration was kept in hours as a Float, and is kept in whole minutes now.
+    convertField<NoteRekord, Float>(oldFieldName = "hours", newFieldName = NoteRekord.MINUTES) {
+        hours -> hours?.let { (it * 60).roundToInt() }
+    }
+}
+```
+
+A value the new field cannot hold - a null in a non-null field - fails the migration.
+
 The application keeps nothing but its latest schema. The classes and schemas of past versions are
 not kept, only the steps between them: `onUpgrade` takes a storage of any earlier version through
 every `if (oldVersion < n)` after its own, in turn, up to the latest.

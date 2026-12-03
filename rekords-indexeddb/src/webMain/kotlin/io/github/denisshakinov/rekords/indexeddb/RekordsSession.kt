@@ -203,6 +203,32 @@ internal class RekordsSession(
         }
     }
 
+    /**
+     * Gives every rekord of [rekordType] [newField], holding what [convert] makes of the value of
+     * [oldFieldName] - read as what JavaScript holds, the schema no longer telling its type - and
+     * takes [oldFieldName] away.
+     */
+    suspend fun convertField(
+        rekordType: String,
+        oldFieldName: String,
+        newField: FieldWithType,
+        convert: (PrimitiveRekordValue?) -> PrimitiveRekordValue?,
+    ) {
+        val (annotation, type) = newField
+        for (rekord in all(rekordType)) {
+            val old: PrimitiveRekordValue? = rekord.fields[oldFieldName].toPrimitive(type = null)
+            val value: PrimitiveRekordValue? = convert(old)
+            require(if (value == null) type.isMarkedNullable else type.holds(value)) {
+                "$value, made of $old, cannot be held by ${annotation.name} of $rekordType"
+            }
+            if (oldFieldName in rekord.fields) removeSearchEntry(rekord, oldFieldName)
+            removeSearchEntries(rekord)
+            rekord.fields.remove(oldFieldName)
+            rekord.fields[annotation.name] = value.toStored()
+            write(rekord)
+        }
+    }
+
     /** A rekord [select] found, with the values it holds. */
     private class Selected(val rekord: StoredRekord, val values: RekordValues)
 

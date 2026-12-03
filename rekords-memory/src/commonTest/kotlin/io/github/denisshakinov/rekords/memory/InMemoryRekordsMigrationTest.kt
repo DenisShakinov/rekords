@@ -13,6 +13,15 @@ class InMemoryRekordsMigrationTest : RekordsMigrationTest(InMemoryRekordsEditor(
     override fun check_default_value_the_field_cannot_hold_fails_the_migration() = super.check_default_value_the_field_cannot_hold_fails_the_migration()
 
     @Test
+    override fun check_field_converted_by_a_migration_holds_what_the_old_values_make() = super.check_field_converted_by_a_migration_holds_what_the_old_values_make()
+
+    @Test
+    override fun check_field_converted_from_one_holding_none_is_handed_null() = super.check_field_converted_from_one_holding_none_is_handed_null()
+
+    @Test
+    override fun check_value_converted_the_field_cannot_hold_fails_the_migration() = super.check_value_converted_the_field_cannot_hold_fails_the_migration()
+
+    @Test
     override fun check_field_renamed_by_a_migration_keeps_its_values_and_index() = super.check_field_renamed_by_a_migration_keeps_its_values_and_index()
 
     @Test
